@@ -6,6 +6,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
+
 use App\Models\Chef;
 use App\Models\Ingredient;
 use App\Models\IngredientUsage;
@@ -13,27 +15,27 @@ use App\Services\GoogleSheetsService;
 
 class DashboardController extends Controller
 {
-    // PUBLIC INVENTORY PAGE - No login required
+    // CHEF INVENTORY PAGE
     public function publicIndex()
     {
-        $chefs = Chef::all();
+        $chef = Auth::guard('chef')->user();
+
+        if (!$chef) {
+            return redirect()->route('chef.login');
+        }
+
         $ingredients = Ingredient::all();
 
-        // No usage records are passed to the public page
-        return view('inventory', compact(
-            'chefs',
-            'ingredients'
-        ));
+        return view('inventory', compact('chef', 'ingredients'));
     }
 
 
-    // ADMIN DASHBOARD - Login required
+    // ADMIN DASHBOARD
     public function index()
     {
         $chefs = Chef::all();
         $ingredients = Ingredient::all();
 
-        // Only today's ingredient usage records
         $recentUsages = IngredientUsage::whereDate(
             'created_at',
             today()
@@ -49,7 +51,7 @@ class DashboardController extends Controller
     }
 
 
-    // AI INGREDIENT RECOGNITION USING GEMINI
+    // AI MULTIPLE INGREDIENT RECOGNITION USING GEMINI
     public function recognizeIngredient(Request $request)
     {
         $request->validate([
@@ -69,6 +71,7 @@ class DashboardController extends Controller
             $apiKey = config('services.gemini.key');
 
             if (!$apiKey) {
+
                 Log::error('Gemini API key is missing.');
 
                 return response()->json([
@@ -88,13 +91,15 @@ class DashboardController extends Controller
                             'parts' => [
                                 [
                                     'text' =>
-                                        'You are an ingredient recognition system. ' .
-                                        'Identify exactly one food ingredient visible in this image. ' .
-                                        'Choose ONLY from the following database ingredient names: ' .
+                                        'You are a food ingredient recognition system. ' .
+                                        'Examine the image and identify all clearly visible, distinct food ingredients. ' .
+                                        'Choose ingredient names ONLY from this database list: ' .
                                         json_encode($ingredients) .
-                                        '. Return ONLY the exact ingredient name from the list. ' .
-                                        'If you cannot confidently identify it or there is no suitable match, ' .
-                                        'return exactly NOT_FOUND. Do not guess.'
+                                        '. Return ONLY a valid JSON array of exact ingredient names. ' .
+                                        'Example: ["Tomato", "Onion", "Potato"]. ' .
+                                        'Do not return quantities, descriptions, markdown, or explanations. ' .
+                                        'Do not guess or include ingredients that are not clearly visible. ' .
+                                        'If no ingredient can be confidently identified, return [].'
                                 ],
                                 [
                                     'inline_data' => [
@@ -106,7 +111,8 @@ class DashboardController extends Controller
                         ]
                     ],
                     'generationConfig' => [
-                        'temperature' => 0
+                        'temperature' => 0,
+                        'responseMimeType' => 'application/json'
                     ]
                 ]
             );
@@ -122,44 +128,71 @@ class DashboardController extends Controller
                 ], 502);
             }
 
-            $recognizedName = trim(
+            $recognizedText = trim(
                 $response->json('candidates.0.content.parts.0.text', '')
             );
 
-            $recognizedName = trim(
-                $recognizedName,
-                " \t\n\r\0\x0B`\"'"
-            );
+            $recognizedNames = json_decode($recognizedText, true);
 
-            if (
-                $recognizedName === '' ||
-                strtoupper($recognizedName) === 'NOT_FOUND'
-            ) {
-                return response()->json([
-                    'message' => 'Ingredient could not be recognized. Please select it manually.'
-                ]);
-            }
-
-            $ingredient = Ingredient::whereRaw(
-                'LOWER(name) = ?',
-                [mb_strtolower($recognizedName)]
-            )->first();
-
-            if (!$ingredient) {
+            if (!is_array($recognizedNames) ||
+                json_last_error() !== JSON_ERROR_NONE) {
 
                 Log::warning(
-                    'Gemini returned an unmatched ingredient: ' .
-                    $recognizedName
+                    'Invalid Gemini recognition response: ' . $recognizedText
                 );
 
                 return response()->json([
-                    'message' => 'No matching ingredient found. Please select it manually.'
+                    'message' => 'Could not process the recognized ingredients. Please try again.'
+                ], 502);
+            }
+
+            $matchedIngredients = [];
+            $unmatchedIngredients = [];
+            $matchedIds = [];
+
+            foreach ($recognizedNames as $recognizedName) {
+
+                if (!is_string($recognizedName) ||
+                    trim($recognizedName) === '') {
+                    continue;
+                }
+
+                $recognizedName = trim($recognizedName);
+
+                $ingredient = Ingredient::whereRaw(
+                    'LOWER(name) = ?',
+                    [mb_strtolower($recognizedName)]
+                )->first();
+
+                if (!$ingredient) {
+
+                    $unmatchedIngredients[] = $recognizedName;
+
+                    continue;
+                }
+
+                if (in_array($ingredient->id, $matchedIds)) {
+                    continue;
+                }
+
+                $matchedIds[] = $ingredient->id;
+
+                $matchedIngredients[] = [
+                    'ingredient_id' => $ingredient->id,
+                    'ingredient_name' => $ingredient->name
+                ];
+            }
+
+            if (empty($matchedIngredients)) {
+
+                return response()->json([
+                    'message' => 'No matching ingredients could be recognized. Please add them manually.'
                 ]);
             }
 
             return response()->json([
-                'ingredient_id' => $ingredient->id,
-                'ingredient_name' => $ingredient->name
+                'ingredients' => $matchedIngredients,
+                'unmatched' => $unmatchedIngredients
             ]);
 
         } catch (\Throwable $e) {
@@ -176,54 +209,135 @@ class DashboardController extends Controller
     }
 
 
-    // SAVE INGREDIENT USAGE - PUBLIC AND ADMIN
+    // SAVE MULTIPLE INGREDIENT USAGES
     public function store(Request $request)
     {
-        $request->validate([
-            'chef_id' => 'required|exists:chefs,id',
-            'ingredient_id' => 'required|exists:ingredients,id',
-            'quantity' => 'required|numeric|min:0.01',
-            'unit' => 'required|in:kg,g,litre,ml'
-        ]);
+        $chefUser = Auth::guard('chef')->user();
+        $adminUser = Auth::guard('web')->user();
 
-        $chef = Chef::findOrFail($request->chef_id);
-        $ingredient = Ingredient::findOrFail($request->ingredient_id);
+        if (!$chefUser && !$adminUser) {
+            abort(403);
+        }
 
-        $usage = IngredientUsage::create([
-            'chef_id' => $chef->id,
-            'chef_name' => $chef->name,
-            'ingredient_id' => $ingredient->id,
-            'ingredient_name' => $ingredient->name,
-            'quantity' => $request->quantity,
-            'unit' => $request->unit
-        ]);
+        $rules = [
+            'ingredients' => 'required|array|min:1|max:100',
+            'ingredients.*.ingredient_id' => 'required|integer|distinct|exists:ingredients,id',
+            'ingredients.*.quantity' => 'required|numeric|min:0.01',
+            'ingredients.*.unit' => 'required|in:kg,g,litre,ml',
+        ];
 
-        $redirectRoute = Auth::check()
-            ? 'dashboard'
-            : 'inventory.public';
+        if (!$chefUser) {
+            $rules['chef_id'] = 'required|exists:chefs,id';
+        }
+
+        $validated = $request->validate($rules);
+
+        // Determine the chef
+        if ($chefUser) {
+
+            $chef = $chefUser;
+
+        } else {
+
+            $chef = Chef::findOrFail($validated['chef_id']);
+        }
+
+        // Create all usage records in the database
+        $savedUsages = DB::transaction(function () use ($validated, $chef) {
+
+            $usages = [];
+
+            foreach ($validated['ingredients'] as $item) {
+
+                $ingredient = Ingredient::findOrFail(
+                    $item['ingredient_id']
+                );
+
+                $usage = IngredientUsage::create([
+                    'chef_id' => $chef->id,
+                    'chef_name' => $chef->name,
+                    'ingredient_id' => $ingredient->id,
+                    'ingredient_name' => $ingredient->name,
+                    'quantity' => $item['quantity'],
+                    'unit' => $item['unit'],
+                ]);
+
+                $usages[] = $usage;
+            }
+
+            return $usages;
+        });
+
+
+        // SEND EACH SAVED RECORD TO GOOGLE SHEETS
+        $sheetsSuccess = 0;
+        $sheetsFailed = 0;
 
         try {
 
             $googleSheets = new GoogleSheetsService();
-            $googleSheets->appendUsage($usage);
+
+            foreach ($savedUsages as $usage) {
+
+                try {
+
+                    $googleSheets->appendUsage($usage);
+
+                    $sheetsSuccess++;
+
+                    Log::info('Google Sheets sync successful', [
+                        'usage_id' => $usage->id,
+                        'ingredient' => $usage->ingredient_name,
+                        'chef' => $usage->chef_name,
+                    ]);
+
+                } catch (\Throwable $e) {
+
+                    $sheetsFailed++;
+
+                    Log::error('Google Sheets append failed', [
+                        'usage_id' => $usage->id,
+                        'ingredient' => $usage->ingredient_name,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
 
         } catch (\Throwable $e) {
 
-            Log::error(
-                'Google Sheets sync failed: ' . $e->getMessage()
-            );
+            $sheetsFailed = count($savedUsages);
 
-            return redirect()->route($redirectRoute)
-                ->with(
-                    'success',
-                    'Record saved in MySQL, but Google Sheets sync failed. Check the Laravel log.'
-                );
+            Log::error('Google Sheets service initialization failed', [
+                'error' => $e->getMessage(),
+            ]);
         }
 
-        return redirect()->route($redirectRoute)
-            ->with(
-                'success',
-                'Ingredient usage saved in MySQL and Google Sheets!'
-            );
+
+        // RESPONSE
+        $message = count($savedUsages) .
+            ' ingredient usage record(s) saved successfully.';
+
+        if ($sheetsFailed === 0) {
+
+            $message .= ' All records were also synced to Google Sheets.';
+
+        } elseif ($sheetsSuccess > 0) {
+
+            $message .= ' Some records could not be synced to Google Sheets. Check the Laravel log.';
+
+        } else {
+
+            $message .= ' However, Google Sheets sync failed. Check the Laravel log.';
+        }
+
+        if ($chefUser) {
+
+            return redirect()->route('inventory.public')
+                ->with('success', $message);
+
+        }
+
+        return redirect()->route('dashboard')
+            ->with('success', $message);
     }
 }

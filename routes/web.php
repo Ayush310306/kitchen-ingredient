@@ -1,42 +1,86 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Facades\Auth;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ChefAuthController;
 use App\Http\Controllers\DashboardController;
 
-// Public inventory entry page
-Route::get('/', [DashboardController::class, 'publicIndex'])
-    ->name('inventory.public');
+Route::get('/', function () {
+    return redirect()->route('chef.login');
+});
 
-// Admin login page
-Route::get('/admin/login', function () {
+// CHEF AUTHENTICATION
 
-    if (Auth::check()) {
-        return redirect()->route('dashboard');
-    }
+Route::middleware('guest:chef')->group(function () {
+    if (Auth::guard('chef')->check()) {
+    return redirect()->route('inventory.public');
+}
 
-    return view('auth.login');
+    Route::get('/chef/register', [ChefAuthController::class, 'showRegister'])
+        ->name('chef.register');
 
-})->name('login');
+    Route::post('/chef/register', [ChefAuthController::class, 'register'])
+        ->name('chef.register.submit');
 
-// Process admin login
-Route::post('/admin/login', [AuthController::class, 'login'])
-    ->name('login.submit');
+    Route::get('/chef/login', [ChefAuthController::class, 'showLogin'])
+        ->name('chef.login');
 
-// Admin dashboard - login required
-Route::get('/admin/dashboard', [DashboardController::class, 'index'])
-    ->middleware('auth')
-    ->name('dashboard');
+    Route::post('/chef/login', [ChefAuthController::class, 'login'])
+        ->name('chef.login.submit');
 
-// Save usage - public access
-Route::post('/usage', [DashboardController::class, 'store'])
-    ->name('usage.store');
+    Route::get('/chef/forgot-password', [ChefAuthController::class, 'showForgotPassword'])
+        ->name('chef.password.request');
 
-// Recognize ingredient - public access
-Route::post('/recognize-ingredient', [DashboardController::class, 'recognizeIngredient'])
-    ->name('ingredient.recognize');
+    Route::post('/chef/forgot-password', [ChefAuthController::class, 'sendResetLink'])
+        ->name('chef.password.email');
 
-Route::post('/admin/logout', [AuthController::class, 'logout'])
-->middleware('auth')
-->name('logout');
+    Route::get('/chef/reset-password/{token}', [ChefAuthController::class, 'showResetPassword'])
+        ->name('password.reset');
+
+    Route::post('/chef/reset-password', [ChefAuthController::class, 'resetPassword'])
+        ->name('chef.password.update');
+});
+
+// CHEF DASHBOARD AND INVENTORY
+
+Route::middleware('auth:chef')->group(function () {
+
+    Route::get('/chef/dashboard', [DashboardController::class, 'publicIndex'])
+        ->name('inventory.public');
+
+    Route::post('/usage', [DashboardController::class, 'store'])
+        ->name('usage.store');
+
+    Route::post('/recognize-ingredient', [DashboardController::class, 'recognizeIngredient'])
+        ->name('ingredient.recognize');
+
+    Route::post('/chef/logout', [ChefAuthController::class, 'logout'])
+        ->name('chef.logout');
+});
+
+// ADMIN AUTHENTICATION
+
+Route::middleware('guest')->group(function () {
+
+    Route::get('/admin/login', function () {
+        return view('auth.login');
+    })->name('login');
+
+    Route::post('/admin/login', [AuthController::class, 'login'])
+        ->name('login.submit');
+});
+
+// ADMIN DASHBOARD
+
+Route::middleware('auth')->group(function () {
+
+    Route::get('/admin/dashboard', [DashboardController::class, 'index'])
+        ->name('dashboard');
+
+    Route::post('/admin/logout', [AuthController::class, 'logout'])
+        ->name('logout');
+
+    // Admin can also record usage on behalf of a chef.
+    Route::post('/admin/usage', [DashboardController::class, 'store'])
+        ->name('admin.usage.store');
+});

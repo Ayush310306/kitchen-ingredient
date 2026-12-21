@@ -36,6 +36,6 @@ class AuthController extends Controller
     $request->session()->invalidate();
     $request->session()->regenerateToken();
 
-    return redirect()->route('inventory.public');
+    return redirect()->route('login');
 }
 }

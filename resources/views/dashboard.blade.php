@@ -326,7 +326,7 @@
         </nav>
 
         <div class="sidebar-bottom">
-            <strong>Restaurant Inventory</strong><br>
+            <strong>Kitchen Inventory</strong><br>
             Admin management panel
         </div>
         <form action="{{ route('logout') }}" method="POST">

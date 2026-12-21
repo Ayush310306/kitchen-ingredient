@@ -1,0 +1,17 @@
+
+.git
+.github
+.env
+.env.*
+!.env.example
+vendor
+node_modules
+public/build
+
+storage/app/google/service-account.json
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+
+.DS_Store
