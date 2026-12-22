@@ -5,16 +5,13 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ChefAuthController;
 use App\Http\Controllers\DashboardController;
 
+// Main page
 Route::get('/', function () {
     return redirect()->route('chef.login');
 });
 
 // CHEF AUTHENTICATION
-
 Route::middleware('guest:chef')->group(function () {
-    if (Auth::guard('chef')->check()) {
-    return redirect()->route('inventory.public');
-}
 
     Route::get('/chef/register', [ChefAuthController::class, 'showRegister'])
         ->name('chef.register');
@@ -41,8 +38,7 @@ Route::middleware('guest:chef')->group(function () {
         ->name('chef.password.update');
 });
 
-// CHEF DASHBOARD AND INVENTORY
-
+// CHEF DASHBOARD
 Route::middleware('auth:chef')->group(function () {
 
     Route::get('/chef/dashboard', [DashboardController::class, 'publicIndex'])
@@ -59,7 +55,6 @@ Route::middleware('auth:chef')->group(function () {
 });
 
 // ADMIN AUTHENTICATION
-
 Route::middleware('guest')->group(function () {
 
     Route::get('/admin/login', function () {
@@ -71,7 +66,6 @@ Route::middleware('guest')->group(function () {
 });
 
 // ADMIN DASHBOARD
-
 Route::middleware('auth')->group(function () {
 
     Route::get('/admin/dashboard', [DashboardController::class, 'index'])
@@ -80,7 +74,6 @@ Route::middleware('auth')->group(function () {
     Route::post('/admin/logout', [AuthController::class, 'logout'])
         ->name('logout');
 
-    // Admin can also record usage on behalf of a chef.
     Route::post('/admin/usage', [DashboardController::class, 'store'])
         ->name('admin.usage.store');
 });
