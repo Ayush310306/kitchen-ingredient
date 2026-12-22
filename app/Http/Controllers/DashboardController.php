@@ -6,11 +6,10 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 use App\Models\Chef;
 use App\Models\Ingredient;
-use App\Models\IngredientUsage;
 use App\Services\GoogleSheetsService;
 
 class DashboardController extends Controller
@@ -36,12 +35,9 @@ class DashboardController extends Controller
         $chefs = Chef::all();
         $ingredients = Ingredient::all();
 
-        $recentUsages = IngredientUsage::whereDate(
-            'created_at',
-            today()
-        )
-        ->latest()
-        ->get();
+        // Usage records are now stored only in Google Sheets.
+        // Pass an empty collection to keep the existing dashboard view compatible.
+        $recentUsages = collect();
 
         return view('dashboard', compact(
             'chefs',
@@ -59,7 +55,6 @@ class DashboardController extends Controller
         ]);
 
         try {
-
             $ingredients = Ingredient::pluck('name')->toArray();
 
             $image = base64_encode(
@@ -71,7 +66,6 @@ class DashboardController extends Controller
             $apiKey = config('services.gemini.key');
 
             if (!$apiKey) {
-
                 Log::error('Gemini API key is missing.');
 
                 return response()->json([
@@ -118,7 +112,6 @@ class DashboardController extends Controller
             );
 
             if (!$response->successful()) {
-
                 Log::error(
                     'Gemini API error: ' . $response->body()
                 );
@@ -151,7 +144,6 @@ class DashboardController extends Controller
             $matchedIds = [];
 
             foreach ($recognizedNames as $recognizedName) {
-
                 if (!is_string($recognizedName) ||
                     trim($recognizedName) === '') {
                     continue;
@@ -165,9 +157,7 @@ class DashboardController extends Controller
                 )->first();
 
                 if (!$ingredient) {
-
                     $unmatchedIngredients[] = $recognizedName;
-
                     continue;
                 }
 
@@ -184,7 +174,6 @@ class DashboardController extends Controller
             }
 
             if (empty($matchedIngredients)) {
-
                 return response()->json([
                     'message' => 'No matching ingredients could be recognized. Please add them manually.'
                 ]);
@@ -196,7 +185,6 @@ class DashboardController extends Controller
             ]);
 
         } catch (\Throwable $e) {
-
             Log::error(
                 'Gemini ingredient recognition error: ' .
                 $e->getMessage()
@@ -209,7 +197,7 @@ class DashboardController extends Controller
     }
 
 
-    // SAVE MULTIPLE INGREDIENT USAGES
+    // SAVE MULTIPLE INGREDIENT USAGES DIRECTLY TO GOOGLE SHEETS
     public function store(Request $request)
     {
         $chefUser = Auth::guard('chef')->user();
@@ -234,110 +222,69 @@ class DashboardController extends Controller
 
         // Determine the chef
         if ($chefUser) {
-
             $chef = $chefUser;
-
         } else {
-
             $chef = Chef::findOrFail($validated['chef_id']);
         }
 
-        // Create all usage records in the database
-        $savedUsages = DB::transaction(function () use ($validated, $chef) {
+        try {
+            $googleSheets = new GoogleSheetsService();
 
             $usages = [];
+            $timestamp = now()->format('d-m-Y H:i:s');
 
             foreach ($validated['ingredients'] as $item) {
-
                 $ingredient = Ingredient::findOrFail(
                     $item['ingredient_id']
                 );
 
-                $usage = IngredientUsage::create([
-                    'chef_id' => $chef->id,
+                $usages[] = [
+                    'id' => (string) Str::uuid(),
                     'chef_name' => $chef->name,
-                    'ingredient_id' => $ingredient->id,
                     'ingredient_name' => $ingredient->name,
                     'quantity' => $item['quantity'],
                     'unit' => $item['unit'],
-                ]);
-
-                $usages[] = $usage;
+                    'created_at' => $timestamp,
+                ];
             }
 
-            return $usages;
-        });
+            // One Google Sheets request for all submitted ingredients.
+            // No IngredientUsage database records are created.
+            $googleSheets->appendUsages($usages);
 
-
-        // SEND EACH SAVED RECORD TO GOOGLE SHEETS
-        $sheetsSuccess = 0;
-        $sheetsFailed = 0;
-
-        try {
-
-            $googleSheets = new GoogleSheetsService();
-
-            foreach ($savedUsages as $usage) {
-
-                try {
-
-                    $googleSheets->appendUsage($usage);
-
-                    $sheetsSuccess++;
-
-                    Log::info('Google Sheets sync successful', [
-                        'usage_id' => $usage->id,
-                        'ingredient' => $usage->ingredient_name,
-                        'chef' => $usage->chef_name,
-                    ]);
-
-                } catch (\Throwable $e) {
-
-                    $sheetsFailed++;
-
-                    Log::error('Google Sheets append failed', [
-                        'usage_id' => $usage->id,
-                        'ingredient' => $usage->ingredient_name,
-                        'error' => $e->getMessage(),
-                    ]);
-                }
-            }
-
-        } catch (\Throwable $e) {
-
-            $sheetsFailed = count($savedUsages);
-
-            Log::error('Google Sheets service initialization failed', [
-                'error' => $e->getMessage(),
+            Log::info('Ingredient usages successfully saved to Google Sheets', [
+                'chef' => $chef->name,
+                'count' => count($usages),
             ]);
-        }
 
+            $message = count($usages) .
+                ' ingredient usage record(s) saved successfully to Google Sheets.';
 
-        // RESPONSE
-        $message = count($savedUsages) .
-            ' ingredient usage record(s) saved successfully.';
+            if ($chefUser) {
+                return redirect()->route('inventory.public')
+                    ->with('success', $message);
+            }
 
-        if ($sheetsFailed === 0) {
-
-            $message .= ' All records were also synced to Google Sheets.';
-
-        } elseif ($sheetsSuccess > 0) {
-
-            $message .= ' Some records could not be synced to Google Sheets. Check the Laravel log.';
-
-        } else {
-
-            $message .= ' However, Google Sheets sync failed. Check the Laravel log.';
-        }
-
-        if ($chefUser) {
-
-            return redirect()->route('inventory.public')
+            return redirect()->route('dashboard')
                 ->with('success', $message);
 
-        }
+        } catch (\Throwable $e) {
+            Log::error('Google Sheets save failed', [
+                'chef' => $chef->name,
+                'error' => $e->getMessage(),
+            ]);
 
-        return redirect()->route('dashboard')
-            ->with('success', $message);
+            $message = 'Could not save the entries to Google Sheets. Nothing was saved. Please try again or contact the administrator.';
+
+            if ($chefUser) {
+                return redirect()->route('inventory.public')
+                    ->withInput()
+                    ->with('error', $message);
+            }
+
+            return redirect()->route('dashboard')
+                ->withInput()
+                ->with('error', $message);
+        }
     }
 }

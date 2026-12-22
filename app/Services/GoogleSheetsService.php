@@ -8,8 +8,12 @@ use Google\Service\Sheets\ValueRange;
 
 class GoogleSheetsService
 {
-    public function appendUsage($usage)
+    public function appendUsages(array $usages): void
     {
+        if (empty($usages)) {
+            return;
+        }
+
         $client = new Client();
 
         $client->setApplicationName('Restaurant Ingredient Tracker');
@@ -24,20 +28,25 @@ class GoogleSheetsService
 
         $service = new Sheets($client);
 
-        $spreadsheetId = env('GOOGLE_SHEET_ID');
+        $spreadsheetId = config('services.google.sheet_id')
+            ?: env('GOOGLE_SHEET_ID');
 
-        $range = 'Usage Records!A:F';
+        if (!$spreadsheetId) {
+            throw new \RuntimeException('Google Sheet ID is not configured.');
+        }
 
-        $values = [
-            [
-                $usage->id,
-                $usage->chef_name,
-                $usage->ingredient_name,
-                $usage->quantity,
-                $usage->unit,
-                $usage->created_at->format('d-m-Y H:i:s')
-            ]
-        ];
+        $values = [];
+
+        foreach ($usages as $usage) {
+            $values[] = [
+                $usage['id'],
+                $usage['chef_name'],
+                $usage['ingredient_name'],
+                $usage['quantity'],
+                $usage['unit'],
+                $usage['created_at'],
+            ];
+        }
 
         $body = new ValueRange([
             'values' => $values
@@ -50,7 +59,7 @@ class GoogleSheetsService
 
         $service->spreadsheets_values->append(
             $spreadsheetId,
-            $range,
+            'Usage Records!A:F',
             $body,
             $params
         );
