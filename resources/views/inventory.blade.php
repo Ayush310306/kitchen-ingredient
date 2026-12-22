@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Kitchen Inventory | Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
     <style>
         * {
@@ -426,23 +427,7 @@
         </p>
     </section>
 
-    @if(session('success'))
-        <div class="alert success">
-            ✓ {{ session('success') }}
-        </div>
-    @endif
-
-    @if($errors->any())
-        <div class="alert error">
-            <strong>Please check the following:</strong>
-
-            <ul style="margin-bottom:0;">
-                @foreach($errors->all() as $error)
-                    <li>{{ $error }}</li>
-                @endforeach
-            </ul>
-        </div>
-    @endif
+   
 
     @include('partials.usage-form')
 
@@ -492,6 +477,32 @@ document.addEventListener('DOMContentLoaded', function () {
 
 });
 </script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
 
+    @if(session('success'))
+        Swal.fire({
+            icon: 'success',
+            title: 'Successfully Saved!',
+            text: @json(session('success')),
+            confirmButtonColor: '#246b42',
+            confirmButtonText: 'Great!',
+            timer: 3500,
+            timerProgressBar: true
+        });
+    @endif
+
+    @if($errors->any())
+        Swal.fire({
+            icon: 'error',
+            title: 'Please Check!',
+            html: @json(implode('<br>', $errors->all())),
+            confirmButtonColor: '#a52d27',
+            confirmButtonText: 'Okay'
+        });
+    @endif
+
+});
+</script>
 </body>
 </html>

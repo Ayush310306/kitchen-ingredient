@@ -14,27 +14,70 @@ class GoogleSheetsService
             return;
         }
 
+        // Get Google credentials from Laravel environment configuration
+        $encodedCredentials = config(
+            'services.google.service_account_json_base64'
+        );
+
+        if (empty($encodedCredentials)) {
+            throw new \RuntimeException(
+                'Google service account credentials are missing.'
+            );
+        }
+
+        // Decode Base64 credentials
+        $decodedCredentials = base64_decode(
+            $encodedCredentials,
+            true
+        );
+
+        if ($decodedCredentials === false) {
+            throw new \RuntimeException(
+                'Invalid Base64 Google credentials.'
+            );
+        }
+
+        // Convert decoded JSON into an array
+        $credentials = json_decode(
+            $decodedCredentials,
+            true
+        );
+
+        if (
+            !is_array($credentials) ||
+            empty($credentials['client_email']) ||
+            empty($credentials['private_key'])
+        ) {
+            throw new \RuntimeException(
+                'Invalid Google service account JSON.'
+            );
+        }
+
+        // Get Google Spreadsheet ID
+        $spreadsheetId = config('services.google.sheet_id');
+
+        if (empty($spreadsheetId)) {
+            throw new \RuntimeException(
+                'Google Sheet ID is not configured.'
+            );
+        }
+
+        // Initialize Google API client
         $client = new Client();
 
-        $client->setApplicationName('Restaurant Ingredient Tracker');
+        $client->setApplicationName(
+            'Restaurant Ingredient Tracker'
+        );
 
         $client->setScopes([
             Sheets::SPREADSHEETS
         ]);
 
-        $client->setAuthConfig(
-            base_path('storage/app/google/service-account.json')
-        );
+        $client->setAuthConfig($credentials);
 
         $service = new Sheets($client);
 
-        $spreadsheetId = config('services.google.sheet_id')
-            ?: env('GOOGLE_SHEET_ID');
-
-        if (!$spreadsheetId) {
-            throw new \RuntimeException('Google Sheet ID is not configured.');
-        }
-
+        // Prepare usage records
         $values = [];
 
         foreach ($usages as $usage) {
@@ -57,6 +100,7 @@ class GoogleSheetsService
             'insertDataOption' => 'INSERT_ROWS'
         ];
 
+        // Append records directly to Google Sheets
         $service->spreadsheets_values->append(
             $spreadsheetId,
             'Usage Records!A:F',

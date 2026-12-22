@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>Admin Dashboard | Restaurant Inventory</title>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 
     <style>
         * {
@@ -352,104 +353,78 @@
             </div>
         </header>
 
-        @if(session('success'))
-            <div class="alert success">
-                ✓ {{ session('success') }}
-            </div>
-        @endif
-
-        @if($errors->any())
-            <div class="alert error">
-                <strong>Please check the following:</strong>
-
-                <ul style="margin-bottom:0;">
-                    @foreach($errors->all() as $error)
-                        <li>{{ $error }}</li>
-                    @endforeach
-                </ul>
-            </div>
-        @endif
-
+        
         <section>
             @include('partials.usage-form')
         </section>
 
-        <section>
+        
+<section>
+    <div class="section-heading">
+        <h2>Ingredient Usage Records</h2>
+        <p>All submitted ingredient usage entries are stored in Google Sheets.</p>
+    </div>
 
-            <div class="section-heading">
-                <h2>Today's Ingredient Activity</h2>
-                <p>All ingredient usage records for today.</p>
-            </div>
+    <div class="activity-card">
+        <div class="empty-state">
+            <div style="font-size: 35px; margin-bottom: 12px;">📊</div>
 
-            <div class="activity-card">
+            <strong>Usage records are managed in Google Sheets</strong>
 
-                @if($recentUsages->isNotEmpty())
+            <p style="margin: 10px 0 20px;">
+                View all ingredient usage entries, including chef names,
+                ingredients, quantities and timestamps.
+            </p>
 
-                    <div class="table-scroll">
+            <a href="YOUR_GOOGLE_SHEET_URL"
+               target="_blank"
+               rel="noopener noreferrer"
+               style="
+                   display: inline-block;
+                   background: #246b42;
+                   color: white;
+                   padding: 12px 20px;
+                   border-radius: 9px;
+                   text-decoration: none;
+                   font-size: 13px;
+                   font-weight: 700;
+               ">
+                📗 View Usage Records
+            </a>
+        </div>
+    </div>
+</section>
 
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Date & Time</th>
-                                    <th>Chef</th>
-                                    <th>Ingredient</th>
-                                    <th>Quantity</th>
-                                    <th>Unit</th>
-                                </tr>
-                            </thead>
-
-                            <tbody>
-                                @foreach($recentUsages as $usage)
-
-                                    <tr>
-                                        <td>
-                                            {{ $usage->created_at->format('d-m-Y h:i A') }}
-                                        </td>
-
-                                        <td>
-                                            {{ $usage->chef_name }}
-                                        </td>
-
-                                        <td class="ingredient-name">
-                                            {{ $usage->ingredient_name }}
-                                        </td>
-
-                                        <td>
-                                            <span class="quantity-badge">
-                                                {{ $usage->quantity }}
-                                            </span>
-                                        </td>
-
-                                        <td>
-                                            {{ $usage->unit }}
-                                        </td>
-                                    </tr>
-
-                                @endforeach
-                            </tbody>
-                        </table>
-
-                    </div>
-
-                @else
-
-                    <div class="empty-state">
-                        <div style="font-size: 30px; margin-bottom: 10px;">📋</div>
-                        <strong>No activity recorded today</strong>
-                        <p style="margin-bottom:0;">
-                            Ingredient usage entries will appear here.
-                        </p>
-                    </div>
-
-                @endif
-
-            </div>
-
-        </section>
 
     </main>
 
 </div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
 
+    @if(session('success'))
+        Swal.fire({
+            icon: 'success',
+            title: 'Successfully Saved!',
+            text: @json(session('success')),
+            confirmButtonColor: '#246b42',
+            confirmButtonText: 'Great!',
+            timer: 3500,
+            timerProgressBar: true
+        });
+    @endif
+
+    @if($errors->any())
+        Swal.fire({
+            icon: 'error',
+            title: 'Please Check!',
+            html: @json(implode('<br>', $errors->all())),
+            confirmButtonColor: '#a52d27',
+            confirmButtonText: 'Okay'
+        });
+    @endif
+
+});
+</script>
 </body>
 </html>

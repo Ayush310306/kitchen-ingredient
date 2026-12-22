@@ -26,5 +26,9 @@ return [
     'gemini' => [
         'key' => env('GEMINI_API_KEY'),
     ],
+    'google' => [
+    'sheet_id' => env('GOOGLE_SHEET_ID'),
+    'service_account_json_base64' => env('GOOGLE_SERVICE_ACCOUNT_JSON_BASE64'),
+],
 
 ];
