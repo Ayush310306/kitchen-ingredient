@@ -1,12 +1,20 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
-use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ChefAuthController;
 use App\Http\Controllers\DashboardController;
 
-// Main page
+// MAIN PAGE
 Route::get('/', function () {
+    return redirect()->route('chef.login');
+});
+
+// Redirect old login URLs to Chef Login
+Route::get('/login', function () {
+    return redirect()->route('chef.login');
+})->name('login');
+
+Route::get('/admin/login', function () {
     return redirect()->route('chef.login');
 });
 
@@ -52,28 +60,4 @@ Route::middleware('auth:chef')->group(function () {
 
     Route::post('/chef/logout', [ChefAuthController::class, 'logout'])
         ->name('chef.logout');
-});
-
-// ADMIN AUTHENTICATION
-Route::middleware('guest')->group(function () {
-
-    Route::get('/admin/login', function () {
-        return view('auth.login');
-    })->name('login');
-
-    Route::post('/admin/login', [AuthController::class, 'login'])
-        ->name('login.submit');
-});
-
-// ADMIN DASHBOARD
-Route::middleware('auth')->group(function () {
-
-    Route::get('/admin/dashboard', [DashboardController::class, 'index'])
-        ->name('dashboard');
-
-    Route::post('/admin/logout', [AuthController::class, 'logout'])
-        ->name('logout');
-
-    Route::post('/admin/usage', [DashboardController::class, 'store'])
-        ->name('admin.usage.store');
 });
